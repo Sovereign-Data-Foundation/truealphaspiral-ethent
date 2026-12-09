@@ -164,6 +164,17 @@ Traceability:
 
 The [Canonical Readiness Protocol and active IOC runway](docs/ioc-runway.md) distinguish the governing rules for proving readiness from the dated plan that implements them for the 2026-08-21 target. The protocol defines evidence-driven readiness gates and cryptographically bound completion receipts; readiness state is derived from the ordered receipt chain rather than manually asserted task or phase labels.
 
+## Canonical technical scope
+
+The [TAS Canonical Technical Specification v0.1](docs/canonical-tas-spec-v0.1.md)
+is the repository-local specification for implemented behavior. The
+[TAS Implementation and Claim Matrix](docs/implementation-claim-matrix.md)
+separates implemented, tested, proposed, and aspirational claims.
+
+These documents do not establish external genesis authentication, public
+authority, deployment authorization, or complete mediation. Passing CI proves
+only the bounded behavior exercised by the pinned workflow.
+
 ## Fail-closed sovereign runtime
 
 `sovereign_runtime.py` consumes a signed `AdmissibilityDecision`; it does not

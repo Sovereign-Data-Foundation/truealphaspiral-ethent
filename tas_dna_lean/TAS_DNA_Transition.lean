@@ -58,7 +58,7 @@ theorem getLast?_ne_nil {α : Type u} (y : α) (ys : List α) :
     ∃ last, (y :: ys).getLast? = some last := by
   induction ys generalizing y with
   | nil => exact ⟨y, rfl⟩
-  | cons z zs ih => exact ih z
+  | cons z _ ih => exact ih z
 
 /-! ## Core State, Events, and External Trust Boundary -/
 
@@ -461,40 +461,54 @@ theorem step_preserves_validLineage
   cases h with
   | commit _ _ _ hOp hE =>
       subst hOp; subst hE
-      refine ⟨g, es ++ [_], by simp [hγ], hGen, ?_⟩
+      let e := mkSealedEvent env .commit (headDigest (g :: es))
+                 (env.hashOp (env.applyOp s.op inp)) (env.mkPayload inp auth)
+      refine ⟨g, es ++ [e], by simp [hγ, e], hGen, ?_⟩
       exact hChain.snoc_eq
-        (by simp [replayStep, mkSealedEvent, env.extract_mk])
-        (by simp [mkSealedEvent, hγ, headDigest_cons_eq_chainHead])
+        (by simp [e, replayStep, mkSealedEvent, env.extract_mk])
+        (by simp [e, mkSealedEvent, headDigest_cons_eq_chainHead])
         rfl
-        (by simp [mkSealedEvent])
+        rfl
   | refuse _ _ _ hE =>
       subst hE
-      refine ⟨g, es ++ [_], by simp [hγ], hGen, ?_⟩
-      exact hChain.snoc_eq rfl
-        (by simp [mkSealedEvent, hγ, headDigest_cons_eq_chainHead])
+      let e := mkSealedEvent env .refusal (headDigest (g :: es))
+                 (env.hashOp s.op) (env.mkPayload inp auth)
+      refine ⟨g, es ++ [e], by simp [hγ, e], hGen, ?_⟩
+      exact hChain.snoc_eq
         rfl
-        (by simp [mkSealedEvent])
+        (by simp [e, mkSealedEvent, headDigest_cons_eq_chainHead])
+        rfl
+        rfl
   | haltOnBreach _ _ hE =>
       subst hE
-      refine ⟨g, es ++ [_], by simp [hγ], hGen, ?_⟩
-      exact hChain.snoc_eq rfl
-        (by simp [mkSealedEvent, hγ, headDigest_cons_eq_chainHead])
+      let e := mkSealedEvent env .haltBreach (headDigest (g :: es))
+                 (env.hashOp s.op) (env.mkPayload inp auth)
+      refine ⟨g, es ++ [e], by simp [hγ, e], hGen, ?_⟩
+      exact hChain.snoc_eq
         rfl
-        (by simp [mkSealedEvent])
+        (by simp [e, mkSealedEvent, headDigest_cons_eq_chainHead])
+        rfl
+        rfl
   | haltReject _ _ hE =>
       subst hE
-      refine ⟨g, es ++ [_], by simp [hγ], hGen, ?_⟩
-      exact hChain.snoc_eq rfl
-        (by simp [mkSealedEvent, hγ, headDigest_cons_eq_chainHead])
+      let e := mkSealedEvent env .refusal (headDigest (g :: es))
+                 (env.hashOp s.op) (env.mkPayload inp auth)
+      refine ⟨g, es ++ [e], by simp [hγ, e], hGen, ?_⟩
+      exact hChain.snoc_eq
         rfl
-        (by simp [mkSealedEvent])
+        (by simp [e, mkSealedEvent, headDigest_cons_eq_chainHead])
+        rfl
+        rfl
   | recover _ _ hE =>
       subst hE
-      refine ⟨g, es ++ [_], by simp [hγ], hGen, ?_⟩
-      exact hChain.snoc_eq rfl
-        (by simp [mkSealedEvent, hγ, headDigest_cons_eq_chainHead])
+      let e := mkSealedEvent env .recovery (headDigest (g :: es))
+                 (env.hashOp s.op) (env.mkPayload inp auth)
+      refine ⟨g, es ++ [e], by simp [hγ, e], hGen, ?_⟩
+      exact hChain.snoc_eq
         rfl
-        (by simp [mkSealedEvent])
+        (by simp [e, mkSealedEvent, headDigest_cons_eq_chainHead])
+        rfl
+        rfl
   | crashPreCommit =>
       exact ⟨g, es, hγ, hGen, hChain⟩
 
@@ -575,8 +589,8 @@ theorem step_halted_no_op_change
     s'.op = s.op := by
   cases h with
   | commit hRun _ _ _ _ => rw [hHalt] at hRun; cases hRun
-  | refuse hRun _ _ _ => rw [hHalt] at hRun; cases hRun
-  | haltOnBreach hRun _ _ => rw [hHalt] at hRun; cases hRun
+  | refuse _ _ _ _ => rfl
+  | haltOnBreach _ _ _ => rfl
   | haltReject _ _ _ => rfl
   | recover _ _ _ => rfl
   | crashPreCommit => rfl

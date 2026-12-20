@@ -1,5 +1,6 @@
 import importlib.util
 import pathlib
+import subprocess
 import sys
 
 
@@ -17,9 +18,32 @@ def test_workflow_command_targets_release_docker():
 
 def test_receipt_binds_intent_to_workflow_hash():
     workflow = steward.REPO_ROOT / steward.DEFAULT_WORKFLOW
-    receipt = steward.build_receipt("test-intent", workflow, "workflow", "main")
+    branch = subprocess.run(
+        ["git", "branch", "--show-current"],
+        cwd=steward.REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    receipt = steward.build_receipt("test-intent", workflow, "workflow", branch)
+    expected_commit = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+        cwd=steward.REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     assert receipt.intent == "test-intent"
     assert receipt.target == ".github/workflows/release-docker.yml"
-    assert receipt.command == "gh workflow run release-docker.yml --ref main"
+    assert receipt.command == f"gh workflow run release-docker.yml --ref {branch}"
     assert len(receipt.workflow_sha256) == 64
+    assert receipt.dispatch_ref == branch
+    assert receipt.resolved_commit_sha == expected_commit
     assert len(receipt.receipt_sha256) == 64
+
+
+def test_workflow_command_quotes_ref():
+    command = steward.build_workflow_command(
+        ".github/workflows/release-docker.yml", "feature/name with spaces"
+    )
+    assert command == "gh workflow run release-docker.yml --ref 'feature/name with spaces'"

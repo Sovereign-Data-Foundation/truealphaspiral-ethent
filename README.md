@@ -55,8 +55,8 @@ filename, and wake-receipt hash to `ledger/artifacts.hash`. This JSON is not
 RFC 8785 canonicalized. The wake chain is reset for each runner execution; the
 appended hash file is not itself a persistent cross-run hash chain. Artifact
 names are timestamp-derived and may collide. A failing command's return code
-is recorded and reported, but the runner does not itself propagate that code as
-its process exit status.
+is recorded and reported, and the runner now exits with that command's
+nonzero status.
 
 If `audit.log` exists, the runner hashes its bytes with SHA-256 and overwrites
 `ledger/self_test.hash`. Otherwise it may report an existing hash, which need
@@ -96,14 +96,15 @@ target; it does not dispatch the workflow:
 gh workflow run release-docker.yml --ref main
 ```
 
-The receipt hashes the local workflow file and records the supplied ref and
-intent label; it does not authenticate the steward or resolve `main` to a
-commit. A mutable ref can advance between receipt creation and dispatch.
-Independently verify the selected ref and local workflow file against the
-intended commit, protect the ref from movement, and verify the resulting
-workflow run's commit. The directive itself does not close this TOCTOU gap.
-Authentication and authorization of the eventual dispatch are GitHub's
-responsibility.
+The receipt hashes the local workflow file and records the supplied ref,
+intent label, and the commit SHA that ref resolves to when the receipt is
+created. It refuses to write a receipt if the local workflow differs from that
+commit's version. This binds the receipt to the checked source, but the printed
+GitHub command still dispatches the named ref, not the recorded SHA; a mutable
+ref can advance before dispatch. Protect the ref from movement and verify that
+the resulting workflow run used the recorded commit. The directive itself does
+not close this TOCTOU gap or authenticate the steward. Authentication and
+authorization of the eventual dispatch are GitHub's responsibility.
 `--dry-run` prints the hash and command without writing a receipt.
 `--mode local` prints a Docker build-and-proof command; it does not run it.
 

@@ -117,7 +117,7 @@ def run_bash(script: str) -> subprocess.CompletedProcess:
     return proc
 
 
-def main() -> None:
+def main() -> int:
     openai_client = _load_openai()
     openai_client.api_key = _require_api_key()
 
@@ -155,7 +155,8 @@ def main() -> None:
     }
 
     print(json.dumps(report, indent=2))
+    return result.returncode
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,4 +1,5 @@
 import subprocess
+from types import SimpleNamespace
 
 import codex_tas_runner
 
@@ -16,7 +17,9 @@ class FakeWakeChain:
 
 def test_main_returns_generated_script_failure(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(codex_tas_runner, "_load_openai", lambda: object())
+    monkeypatch.setattr(
+        codex_tas_runner, "_load_openai", lambda: SimpleNamespace(api_key=None)
+    )
     monkeypatch.setattr(codex_tas_runner, "_require_api_key", lambda: "test-key")
     monkeypatch.setattr(codex_tas_runner, "get_codex_script", lambda _client: "exit 23")
     monkeypatch.setattr(

@@ -3,6 +3,9 @@
 __pycache__/
 run.sh
 lean/.lake/
+tas_dna_lean/.lake/
+tas_dna_lean/lake-manifest.json
+tas_dna_lean/lean-receipt.txt
 
 # Output directories
 artifacts/*

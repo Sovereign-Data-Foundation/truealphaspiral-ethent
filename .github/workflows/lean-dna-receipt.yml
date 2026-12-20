@@ -1,0 +1,118 @@
+name: TAS_DNA Lean 4.11 Receipt
+
+on:
+  push:
+    paths:
+      - "tas_dna_lean/**"
+      - ".github/workflows/lean-dna-receipt.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tas_dna_lean
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan and Lean 4.11.0
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" default leanprover/lean4:v4.11.0
+
+      - name: Build and generate compiler receipt
+        run: |
+          set -euo pipefail
+          {
+            echo "UTC_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "GIT_COMMIT=$(git rev-parse HEAD)"
+            echo "LEAN_VERSION=$(lean --version)"
+            echo "--- SOURCE_SHA256 ---"
+            sha256sum lean-toolchain lakefile.lean TAS_DNA_Transition.lean TAS_DNA_Concrete.lean TAS_DNA_WitnessRefinement.lean
+            echo "--- LAKE_BUILD ---"
+          } > lean-receipt.txt
+
+          set +e
+          lake build >> lean-receipt.txt 2>&1
+          BUILD_RC=$?
+          set -e
+          echo "LAKE_BUILD_EXIT=$BUILD_RC" >> lean-receipt.txt
+
+          if [ "$BUILD_RC" -ne 0 ]; then
+            cat lean-receipt.txt
+            exit "$BUILD_RC"
+          fi
+          if grep -q "declaration uses 'sorry'" lean-receipt.txt; then
+            echo "FAIL: declaration uses sorry" | tee -a lean-receipt.txt
+            exit 1
+          fi
+
+          echo "--- AXIOMS ---" >> lean-receipt.txt
+          set +e
+          lake env lean --stdin > /tmp/tas-dna-axioms.txt 2>&1 <<'EOF'
+          import TAS_DNA_Transition
+          import TAS_DNA_Concrete
+          import TAS_DNA_WitnessRefinement
+          #print axioms TrueAlphaSpiral.DNA.reachable_historical_immutability
+          #print axioms TrueAlphaSpiral.DNA.genesis_valid_and_preserved
+          #print axioms TrueAlphaSpiral.DNA.step_operational_accountability
+          #print axioms TrueAlphaSpiral.DNA.reachable_replay_consistency
+          #print axioms TrueAlphaSpiral.DNA.step_refusal_integrity
+          #print axioms TrueAlphaSpiral.DNA.rejection_implies_non_crash_tip
+          #print axioms TrueAlphaSpiral.DNA.reachable_halt_absorption
+          #print axioms TrueAlphaSpiral.DNA.endpoint_projection_non_injective
+          #print axioms TrueAlphaSpiral.DNA.Concrete.trace_replays_to_5
+          #print axioms TrueAlphaSpiral.DNA.Concrete.trace_halt_absorbed
+          #print axioms TrueAlphaSpiral.DNA.WitnessRefinement.refusal_exit_preserves_op_and_persists
+          EOF
+          AXIOMS_RC=$?
+          set -e
+          cat /tmp/tas-dna-axioms.txt >> lean-receipt.txt
+          echo "AXIOMS_EXIT=$AXIOMS_RC" >> lean-receipt.txt
+          if [ "$AXIOMS_RC" -ne 0 ]; then
+            cat lean-receipt.txt
+            exit "$AXIOMS_RC"
+          fi
+
+          if grep -q "sorryAx" lean-receipt.txt; then
+            echo "FAIL: sorryAx detected" | tee -a lean-receipt.txt
+            exit 1
+          fi
+          if grep -qE '^[[:space:]]*axiom[[:space:]]' ./*.lean; then
+            echo "FAIL: custom axiom declaration detected" | tee -a lean-receipt.txt
+            exit 1
+          fi
+          python3 - <<'PY' >> lean-receipt.txt
+          import re
+          from pathlib import Path
+
+          text = Path("/tmp/tas-dna-axioms.txt").read_text()
+          pattern = re.compile(
+              r"'([^']+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])"
+          )
+          matches = list(pattern.finditer(text))
+          allowed = {"propext", "Quot.sound", "Classical.choice"}
+          if (len(matches) != 11 or pattern.sub("", text).strip() or
+                  any(set(filter(None, (a.strip() for a in (m.group(2) or "").split(",")))) - allowed
+                      for m in matches)):
+              print("FAIL: unexpected axiom output or nonstandard axiom")
+              raise SystemExit(1)
+          print("AXIOM_CHECK=PASS")
+          PY
+          cat lean-receipt.txt
+          echo "--- RECEIPT_SHA256 ---"
+          sha256sum lean-receipt.txt
+
+      - name: Upload receipt artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tas-dna-lean-4.11-receipt
+          path: tas_dna_lean/lean-receipt.txt

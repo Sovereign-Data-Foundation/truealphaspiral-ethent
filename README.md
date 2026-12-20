@@ -19,7 +19,7 @@ placeholder from the following list:
 - `{date}` – date in `YYYY-MM-DD`
 - `{time}` – time in `HH-MM`
 
-Example pattern keeping a static ticket ID:
+Example pattern for ticket GH-03 (use the relevant ticket for other work):
 
 ```
 feat/GH-03-{feature}-{date}-{time}
@@ -27,8 +27,11 @@ feat/GH-03-{feature}-{date}-{time}
 
 ## Self-test runner
 
-The script `codex_tas_runner.py` automates a safe-mode self-test. Set your
-OpenAI API key in `OPENAI_API_KEY`, install dependencies with:
+The script `codex_tas_runner.py` requests a shell script and runs it as a
+self-test. Set your OpenAI API key in `OPENAI_API_KEY`; never intentionally
+serialize it into artifacts or ledger files. Review generated commands and
+their output: step metadata captures command text, stdout, and stderr and does
+not automatically redact secrets. Install dependencies with:
 
 ```
 pip install -r requirements.txt
@@ -40,15 +43,27 @@ Then run:
 python codex_tas_runner.py
 ```
 
-The self-test produces auditable execution records.
+The runner checks a capability, a nonempty-script invariant, and Logos
+preflight constraints before executing the generated script. Its execution
+passes through `artifact_guard.run_step`, which performs another Logos
+preflight; a rejected preflight raises an exception before the step runs.
+These checks do not establish that arbitrary generated shell commands are safe.
 
-- The audit log hash is written to `ledger/self_test.hash`.
-- Each execution step is wrapped by `artifact_guard.run_step`.
-- Step artifacts are serialized as JSON under `artifacts/`.
-- Artifact hashes are recorded in `ledger/artifacts.hash`.
+After an admitted step, the guard writes indented JSON metadata under
+`artifacts/`, computes SHA-256 over the exact file bytes, and appends the digest,
+filename, and wake-receipt hash to `ledger/artifacts.hash`. This JSON is not
+RFC 8785 canonicalized. The wake chain is reset for each runner execution; the
+appended hash file is not itself a persistent cross-run hash chain. Artifact
+names are timestamp-derived and may collide. A failing command's return code
+is recorded and reported, but the runner does not itself propagate that code as
+its process exit status.
 
-In this repository, execution is not merely performed; it is witnessed,
-serialized, hashed, and ledgered.
+If `audit.log` exists, the runner hashes its bytes with SHA-256 and overwrites
+`ledger/self_test.hash`. Otherwise it may report an existing hash, which need
+not represent the current run. The generated script is responsible for
+producing `audit.log`. These local outputs are generally ignored by Git; some
+artifact and ledger fixtures are already tracked. They are not CI attestations
+unless a workflow explicitly publishes them.
 
 ## Staple-π Perspective Intelligence Clause
 
@@ -56,14 +71,13 @@ The `π` glyph represents perspective anchoring: every linear truth-claim must b
 bound to at least one external contextual witness before it can be accepted into
 the ledger.
 
-In this repository, the π-check functions as an integrity gate. Commits,
-artifacts, and execution traces should not be treated as ledger-valid unless
-their claims are supported by a corresponding witness context, artifact hash, or
-verifiable external reference.
-
-This prevents isolated, context-free assertions from entering the audit chain and
-helps preserve phase coherence across the TAS execution spiral, making it more
-resistant to hostile counter-spirals.
+This is a policy goal, not an implemented external-witness gate in the
+self-test runner. Its preflight checks do not verify an independent witness,
+reject self-referential evidence, or halt when an external witness is stale or
+unreachable. Treating a claim as ledger-valid therefore requires separate
+verification; a hash of the artifact alone does not establish an independent
+witness. CI and merge protection enforce only their configured checks, not this
+general policy.
 
 
 ## Day One steward directive
@@ -75,16 +89,23 @@ unverified pull request. The local steering command is:
 bash scripts/day_one_payload.sh --mode workflow --ref main
 ```
 
-That command records the authenticated intent receipt and prints the deterministic
-GitHub Actions dispatch target:
+That command records an intent receipt and prints the GitHub Actions dispatch
+target; it does not dispatch the workflow:
 
 ```bash
 gh workflow run release-docker.yml --ref main
 ```
 
-Use `--dry-run` to verify the workflow hash and command without writing a
-receipt. Use `--mode local` to run the local Docker build-and-proof command
-before dispatching the release workflow.
+The receipt hashes the local workflow file and records the supplied ref and
+intent label; it does not authenticate the steward or resolve `main` to a
+commit. A mutable ref can advance between receipt creation and dispatch.
+Independently verify the selected ref and local workflow file against the
+intended commit, protect the ref from movement, and verify the resulting
+workflow run's commit. The directive itself does not close this TOCTOU gap.
+Authentication and authorization of the eventual dispatch are GitHub's
+responsibility.
+`--dry-run` prints the hash and command without writing a receipt.
+`--mode local` prints a Docker build-and-proof command; it does not run it.
 
 
 ## Human API Key bridge
@@ -106,13 +127,14 @@ receipt = bridge.decide(DEFAULT_RELEASE_COMMAND)
 assert bridge.replay([receipt])
 ```
 
-Operationally, this means the steward command remains:
+The bridge example is separate from the Day One script: the script does not
+invoke the bridge or authenticate the intent label. Its command remains:
 
 ```bash
 bash scripts/day_one_payload.sh --mode workflow --ref main
 ```
 
-and the receipt-bearing dispatch target remains:
+and its printed dispatch target remains:
 
 ```bash
 gh workflow run release-docker.yml --ref main
@@ -125,6 +147,10 @@ Bridge invariants:
 - Out-of-scope commands emit refusal receipts instead of reaching a shell.
 - Replay verifies command hashes, scope hashes, intent hashes, and wake-chain
   continuity.
+
+For related implementations, see [WakeChain](wake_chain.py),
+[Phoenix](phoenix.py), and the [Python/Lean cross-language conformance
+workflow](.github/workflows/tas_cross_lang_v0_8.yml).
 
 ## Replay security hardening — PR #30
 
